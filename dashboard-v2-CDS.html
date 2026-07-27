@@ -356,6 +356,13 @@ tr:hover .raci-del-row-btn{opacity:1}
 .d-field-select:focus{border-color:var(--indigo)}
 .form-help{font-size:11px;color:var(--txt3);margin-top:5px;line-height:1.45}
 .form-help.warn{color:var(--warn-txt)}
+.date-field{position:relative;display:flex;align-items:center;gap:6px;width:100%}
+.date-field .date-text{cursor:pointer;min-width:0}
+.date-native{position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none}
+.date-btn{width:34px;height:34px;flex-shrink:0;border-radius:var(--rs);background:var(--bg3);border:1px solid var(--border);color:var(--txt2);font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:var(--t);font-family:inherit}
+.date-btn:hover{border-color:var(--indigo);color:var(--txt);background:var(--panel2)}
+.date-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:620px){.date-grid{grid-template-columns:1fr}}
 .d-save-btn{background:var(--indigo);color:#fff;border:0;border-radius:var(--rs);padding:7px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;transition:var(--t);white-space:nowrap;flex-shrink:0}
 .d-save-btn:hover{background:var(--indigo2)}
 .ev-item{display:flex;align-items:flex-start;gap:8px;background:var(--soft);border:1px solid var(--border);border-radius:8px;padding:9px 12px;margin-top:6px;font-size:12px;word-break:break-all;color:var(--txt2)}
@@ -981,11 +988,19 @@ select.d-field-select{width:100%}
           </div>
           <div>
             <label class="form-lbl">Ngày bắt đầu</label>
-            <input class="d-field-input" id="nt-start" placeholder="dd/mm/yyyy">
+            <div class="date-field">
+              <input class="d-field-input date-text" id="nt-start" readonly placeholder="Chọn ngày" onclick="openDatePicker('nt-start-date')">
+              <input class="date-native" id="nt-start-date" type="date" onchange="syncDateText('nt-start-date','nt-start')">
+              <button class="date-btn" type="button" title="Chọn ngày bắt đầu" aria-label="Chọn ngày bắt đầu" onclick="openDatePicker('nt-start-date')">📅</button>
+            </div>
           </div>
           <div>
             <label class="form-lbl">Hạn chót</label>
-            <input class="d-field-input" id="nt-due" placeholder="dd/mm/yyyy">
+            <div class="date-field">
+              <input class="d-field-input date-text" id="nt-due" readonly placeholder="Chọn ngày" onclick="openDatePicker('nt-due-date')">
+              <input class="date-native" id="nt-due-date" type="date" onchange="syncDateText('nt-due-date','nt-due')">
+              <button class="date-btn" type="button" title="Chọn hạn chót" aria-label="Chọn hạn chót" onclick="openDatePicker('nt-due-date')">📅</button>
+            </div>
           </div>
           <div class="full">
             <label class="form-lbl">Tiêu chí hoàn thành (DoD)</label>
@@ -1802,7 +1817,56 @@ function gvizRows(resp) {
    UTILS
 ═══════════════════════════════════════════════ */
 function num(s){if(!s)return 0;const n=parseFloat(String(s).replace(/[^\d.]/g,''));return isNaN(n)?0:n;}
-function parseDate(s){if(!s)return null;const p=String(s).split('/');if(p.length<3)return null;let[d,m,y]=p.map(x=>parseInt(x.trim()));if(y<100)y+=2000;return new Date(y,m-1,d);}
+function parseDate(s){
+  if(!s)return null;
+  if(s instanceof Date&&!isNaN(s))return new Date(s.getFullYear(),s.getMonth(),s.getDate());
+  const str=String(s).trim();
+  let d,m,y;
+  const iso=str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(iso){y=parseInt(iso[1],10);m=parseInt(iso[2],10);d=parseInt(iso[3],10);}
+  else{
+    const p=str.split('/');
+    if(p.length<3)return null;
+    [d,m,y]=p.map(x=>parseInt(x.trim(),10));
+    if(y<100)y+=2000;
+  }
+  const dt=new Date(y,m-1,d);
+  if(dt.getFullYear()!==y||dt.getMonth()!==m-1||dt.getDate()!==d)return null;
+  return dt;
+}
+function pad2(n){return String(n).padStart(2,'0');}
+function dateToDisplay(d){const dt=parseDate(d);return dt?`${pad2(dt.getDate())}/${pad2(dt.getMonth()+1)}/${dt.getFullYear()}`:'';}
+function dateToIso(d){const dt=parseDate(d);return dt?`${dt.getFullYear()}-${pad2(dt.getMonth()+1)}-${pad2(dt.getDate())}`:'';}
+function isoToDisplay(s){return dateToDisplay(s);}
+function normalizeDateDisplay(s){const raw=String(s||'').trim();return raw?dateToDisplay(raw)||raw:'';}
+function syncDateText(nativeId,textId){
+  const native=document.getElementById(nativeId), text=document.getElementById(textId);
+  if(!native||!text)return;
+  text.value=native.value?isoToDisplay(native.value):'';
+}
+function setDateField(textId,nativeId,value){
+  const text=document.getElementById(textId), native=document.getElementById(nativeId);
+  const display=normalizeDateDisplay(value);
+  if(text)text.value=display;
+  if(native)native.value=dateToIso(display);
+}
+function openDatePicker(nativeId){
+  const el=document.getElementById(nativeId);
+  if(!el)return;
+  try{
+    if(typeof el.showPicker==='function'){el.showPicker();return;}
+  }catch(e){}
+  el.focus();el.click();
+}
+function dateFieldHtml(textId,nativeId,value,label){
+  const display=normalizeDateDisplay(value), iso=dateToIso(display);
+  const safeLabel=label||'Chọn ngày';
+  return `<div class="date-field">
+    <input class="d-field-input date-text" id="${esc(textId)}" value="${esc(display)}" readonly placeholder="Chọn ngày" onclick="openDatePicker(${jsArg(nativeId)})">
+    <input class="date-native" id="${esc(nativeId)}" type="date" value="${esc(iso)}" onchange="syncDateText(${jsArg(nativeId)},${jsArg(textId)})">
+    <button class="date-btn" type="button" title="${esc(safeLabel)}" aria-label="${esc(safeLabel)}" onclick="openDatePicker(${jsArg(nativeId)})">📅</button>
+  </div>`;
+}
 function persons(s){return(s||'').split(/[+\/,]/).map(x=>x.trim()).filter(Boolean);}
 function daysDiff(d){if(!d)return null;const t=new Date(TODAY.getFullYear(),TODAY.getMonth(),TODAY.getDate());return Math.floor((d-t)/864e5);}
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -2218,7 +2282,8 @@ function openCreateModal(){
   document.getElementById('nt-status').value='Cần làm';
   document.getElementById('nt-prio').value='TB';
   document.getElementById('nt-prog').value='0';
-  document.getElementById('nt-start').value=new Date().toLocaleDateString('vi-VN');
+  setDateField('nt-start','nt-start-date',new Date());
+  setDateField('nt-due','nt-due-date','');
   document.getElementById('createOverlay').classList.add('open');
   setTimeout(()=>document.getElementById('nt-title').focus(),200);
 }
@@ -2975,10 +3040,18 @@ function openDrawer(id){
     <!-- Hạn chót -->
     <div class="d-sec">
       <div class="d-lbl">Thời gian thực hiện</div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <span style="font-size:12px;color:var(--txt2)">${esc(t.start||'??')} →</span>
-        <input type="text" class="d-field-input" id="d-due" value="${esc(t.due)}" placeholder="dd/mm/yyyy" style="max-width:130px">
-        <button class="d-save-btn" onclick="saveDrawerField(${idArg},'due',document.getElementById('d-due').value)">Lưu</button>
+      <div class="date-grid">
+        <div>
+          <div class="form-lbl">Ngày bắt đầu</div>
+          ${dateFieldHtml('d-start','d-start-date',t.start,'Chọn ngày bắt đầu')}
+        </div>
+        <div>
+          <div class="form-lbl">Hạn chót</div>
+          ${dateFieldHtml('d-due','d-due-date',t.due,'Chọn hạn chót')}
+        </div>
+      </div>
+      <div style="margin-top:8px;display:flex;justify-content:flex-end">
+        <button class="d-save-btn" onclick="saveDrawerDates(${idArg})">Lưu thời gian</button>
       </div>
     </div>
     <!-- Phụ thuộc -->
@@ -3087,6 +3160,32 @@ async function saveDrawerField(taskId, field, value){
   if(VIEW==='board'){renderKanban();initDnD();}
   else if(VIEW==='table') renderTable();
   renderKpi();renderAlert();
+}
+
+async function saveDrawerDates(taskId){
+  const task=TASKS.find(t=>t.id===taskId);if(!task)return;
+  const start=(document.getElementById('d-start')||{value:''}).value.trim();
+  const due=(document.getElementById('d-due')||{value:''}).value.trim();
+  const oldStart=task.start, oldDue=task.due;
+  if(start===oldStart&&due===oldDue){showToast('Chưa có thay đổi thời gian','info',2500);return;}
+
+  task.start=start;task.due=due;
+  pendingWrites.add(taskId);
+  renderKpi();renderAlert();
+
+  const writes=[];
+  if(start!==oldStart)writes.push(writeField(taskId,'start',start).then(ok=>({field:'start',ok})));
+  if(due!==oldDue)writes.push(writeField(taskId,'due',due).then(ok=>({field:'due',ok})));
+  const results=await Promise.all(writes);
+  results.forEach(r=>{
+    if(r.field==='start'&&!r.ok)task.start=oldStart;
+    if(r.field==='due'&&!r.ok)task.due=oldDue;
+  });
+  pendingWrites.delete(taskId);
+
+  if(results.every(r=>r.ok))showToast('✓ Đã lưu thời gian','ok',2500);
+  if(document.getElementById('drawer').classList.contains('open')) openDrawer(taskId);
+  render();
 }
 
 function closeDrawer(){
