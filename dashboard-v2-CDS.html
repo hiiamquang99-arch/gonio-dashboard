@@ -189,6 +189,13 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
 .btn-danger{background:rgba(244,63,94,.08);color:var(--danger-txt);border:1px solid rgba(244,63,94,.2)}
 .btn-danger:hover{background:rgba(244,63,94,.2);border-color:rgba(244,63,94,.4);color:var(--danger-txt);transform:none;box-shadow:none}
 .btn-icon{padding:8px;border-radius:var(--rs);aspect-ratio:1;justify-content:center;font-size:16px}
+.user-menu{position:fixed;z-index:1800;min-width:178px;background:var(--panel);border:1px solid var(--border2);border-radius:12px;padding:6px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:4px}
+.user-menu.hidden{display:none}
+.user-menu-item{width:100%;display:flex;align-items:center;gap:9px;border:0;background:transparent;color:var(--txt2);border-radius:9px;padding:9px 10px;font-size:12.5px;font-weight:700;text-align:left;cursor:pointer;font-family:inherit;transition:var(--t)}
+.user-menu-item:hover{background:var(--panel2);color:var(--txt)}
+.user-menu-item.danger{color:var(--danger-txt)}
+.user-menu-item.danger:hover{background:rgba(244,63,94,.1);color:var(--danger-txt)}
+.user-menu-ico{width:18px;text-align:center;line-height:1}
 .theme-icon{font-size:15px;line-height:1}
 
 /* ── Alert ── */
@@ -790,7 +797,11 @@ select.d-field-select{width:100%}
           <button class="btn btn-ghost btn-icon" title="Quản lý thành viên" onclick="openUsersPanel()">👥</button>
           <button class="btn btn-ghost btn-icon" id="notifBell" title="Thông báo" onclick="toggleNotifPanel()" style="position:relative">🔔<span class="notif-badge hidden" id="notifBadge">0</span></button>
           <button class="btn btn-ghost btn-icon" title="Cấu hình Apps Script" onclick="toggleSetup()">⚙</button>
-          <button class="btn btn-ghost btn-icon" id="userMenuBtn" title="Tài khoản" onclick="openUserMenu()" style="font-size:15px">👤</button>
+          <button class="btn btn-ghost btn-icon" id="userMenuBtn" title="Tài khoản" aria-label="Tài khoản" aria-haspopup="menu" aria-expanded="false" onclick="openUserMenu(event)" style="font-size:15px">👤</button>
+          <div class="user-menu hidden" id="userMenu" role="menu" aria-label="Tài khoản">
+            <button class="user-menu-item" type="button" role="menuitem" onclick="openChpwFromMenu()"><span class="user-menu-ico">🔑</span><span>Đổi mật khẩu</span></button>
+            <button class="user-menu-item danger" type="button" role="menuitem" onclick="logoutFromMenu()"><span class="user-menu-ico">⏻</span><span>Đăng xuất</span></button>
+          </div>
           <button class="btn btn-ghost" title="Gửi báo cáo qua email" onclick="openReportModal()">📊<span class="btn-lbl"> Báo cáo</span></button>
           <button class="btn btn-ghost" onclick="loadLive(true)">↻<span class="btn-lbl"> Cập nhật</span></button>
           <button class="btn" onclick="openCreateModal()">+<span class="btn-lbl"> Tạo công việc</span></button>
@@ -4153,33 +4164,82 @@ async function submitLogin() {
   }
 }
 
+function updateUserMenuLabel(user) {
+  const btn = document.getElementById('userMenuBtn');
+  if (btn) {
+    const label = user.name + ' · ' + (user.role || '') + ' — mở menu tài khoản';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  }
+}
+
 function onLoginSuccess(user) {
   saveSession(user);
   MY_NAME = user.name;
-  // Cập nhật avatar nút tài khoản
-  const btn = document.getElementById('userMenuBtn');
-  if (btn) btn.title = user.name + ' · ' + (user.role || '') + ' — nhấn để đổi mật khẩu hoặc đăng xuất';
+  updateUserMenuLabel(user);
   // Ẩn login overlay, khởi động dashboard
   document.getElementById('loginOverlay').classList.add('hidden');
   startDashboard();
 }
 
 function logout() {
-  if (!confirm('Đăng xuất khỏi Gonio?')) return;
   clearSession();
   location.reload();
 }
 
-function openUserMenu() {
-  const session = getSession();
-  const name = session ? session.name : MY_NAME;
-  const role = session ? session.role : '';
-  if (confirm(`Đang đăng nhập: ${name} (${role})\n\nChọn OK để đổi mật khẩu, Cancel để đăng xuất.`)) {
-    openChpwModal();
-  } else {
-    logout();
-  }
+function positionUserMenu() {
+  const btn = document.getElementById('userMenuBtn');
+  const menu = document.getElementById('userMenu');
+  if (!btn || !menu || menu.classList.contains('hidden')) return;
+  const rect = btn.getBoundingClientRect();
+  const width = menu.offsetWidth || 178;
+  const height = menu.offsetHeight || 92;
+  const left = Math.min(window.innerWidth - width - 10, Math.max(10, rect.right - width));
+  const top = Math.min(window.innerHeight - height - 10, rect.bottom + 8);
+  menu.style.left = left + 'px';
+  menu.style.top = Math.max(10, top) + 'px';
 }
+
+function closeUserMenu() {
+  const menu = document.getElementById('userMenu');
+  const btn = document.getElementById('userMenuBtn');
+  if (menu) menu.classList.add('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function openUserMenu(ev) {
+  if (ev) ev.stopPropagation();
+  const menu = document.getElementById('userMenu');
+  const btn = document.getElementById('userMenuBtn');
+  if (!menu || !btn) return;
+  if (!getSession()) { showToast('Bạn chưa đăng nhập', 'warn'); return; }
+  const willOpen = menu.classList.contains('hidden');
+  if (!willOpen) { closeUserMenu(); return; }
+  menu.classList.remove('hidden');
+  btn.setAttribute('aria-expanded', 'true');
+  positionUserMenu();
+}
+
+function openChpwFromMenu() {
+  closeUserMenu();
+  openChpwModal();
+}
+
+function logoutFromMenu() {
+  closeUserMenu();
+  logout();
+}
+
+document.addEventListener('click', e => {
+  const menu = document.getElementById('userMenu');
+  const btn = document.getElementById('userMenuBtn');
+  if (!menu || menu.classList.contains('hidden')) return;
+  if (menu.contains(e.target) || (btn && btn.contains(e.target))) return;
+  closeUserMenu();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeUserMenu(); });
+window.addEventListener('resize', positionUserMenu);
+window.addEventListener('scroll', positionUserMenu, true);
 
 // ── Đổi mật khẩu ──
 function openChpwModal() {
@@ -4221,6 +4281,8 @@ async function submitChangePassword() {
 }
 
 function startDashboard() {
+  const session = getSession();
+  if (session) updateUserMenuLabel(session);
   if (GAS_URL) {
     document.getElementById('setupBanner').classList.add('hidden');
     document.getElementById('gasInput').value = GAS_URL;
