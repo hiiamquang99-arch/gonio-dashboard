@@ -354,6 +354,8 @@ tr:hover .raci-del-row-btn{opacity:1}
 .d-field-input:focus{border-color:var(--indigo)}
 .d-field-select{background:var(--bg3);border:1px solid var(--border);border-radius:var(--rs);color:var(--txt);font-size:13px;padding:7px 11px;outline:none;font-family:inherit;cursor:pointer;transition:var(--t)}
 .d-field-select:focus{border-color:var(--indigo)}
+.form-help{font-size:11px;color:var(--txt3);margin-top:5px;line-height:1.45}
+.form-help.warn{color:var(--warn-txt)}
 .d-save-btn{background:var(--indigo);color:#fff;border:0;border-radius:var(--rs);padding:7px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;transition:var(--t);white-space:nowrap;flex-shrink:0}
 .d-save-btn:hover{background:var(--indigo2)}
 .ev-item{display:flex;align-items:flex-start;gap:8px;background:var(--soft);border:1px solid var(--border);border-radius:8px;padding:9px 12px;margin-top:6px;font-size:12px;word-break:break-all;color:var(--txt2)}
@@ -947,6 +949,7 @@ select.d-field-select{width:100%}
           <div>
             <label class="form-lbl">Công việc cha</label>
             <select class="d-field-select" id="nt-parent"></select>
+            <div class="form-help" id="nt-parent-help"></div>
           </div>
           <div>
             <label class="form-lbl">Người thực hiện (R)</label>
@@ -2170,13 +2173,44 @@ async function saveEvPopup(taskId){
 /* ═══════════════════════════════════════════════
    CREATE TASK MODAL
 ═══════════════════════════════════════════════ */
+function currentRole() {
+  const session = getSession();
+  return session ? String(session.role || '').toLowerCase() : '';
+}
+function canCreateParentTask() {
+  const role = currentRole();
+  return role === 'admin' || role === 'manager';
+}
+function canCreateChildTask() {
+  const role = currentRole();
+  return role === 'admin' || role === 'manager' || role === 'member' || role === 'team';
+}
+
 function openCreateModal(){
   closeSidebarMobile();
+  if (!canCreateChildTask()) {
+    showToast('Bạn không có quyền tạo công việc', 'warn', 4500);
+    return;
+  }
   document.getElementById('createForm').reset();
 
   const topLevel=TASKS.filter(t=>!t.parent);
-  document.getElementById('nt-parent').innerHTML='<option value="">— Không có (việc cấp 1) —</option>'+
-    topLevel.map(t=>`<option value="${esc(t.id)}">${esc(t.id)} — ${esc(t.title.slice(0,42))}${t.title.length>42?'…':''}</option>`).join('');
+  const parentSelect = document.getElementById('nt-parent');
+  const parentHelp = document.getElementById('nt-parent-help');
+  const parentOptions = topLevel.map(t=>`<option value="${esc(t.id)}">${esc(t.id)} — ${esc(t.title.slice(0,42))}${t.title.length>42?'…':''}</option>`).join('');
+  if (canCreateParentTask()) {
+    parentSelect.innerHTML='<option value="">— Không có (việc cấp 1) —</option>'+parentOptions;
+    if (parentHelp) {
+      parentHelp.className = 'form-help';
+      parentHelp.textContent = 'Manager/Admin có thể để trống để tạo công việc cha, hoặc chọn cha để tạo công việc con.';
+    }
+  } else {
+    parentSelect.innerHTML='<option value="">— Chọn công việc cha —</option>'+parentOptions;
+    if (parentHelp) {
+      parentHelp.className = 'form-help warn';
+      parentHelp.textContent = 'Thành viên chỉ được tạo công việc con; công việc cha cần manager/admin tạo.';
+    }
+  }
 
   const ppl=USERS.length ? USERS.map(u=>u.name) : [...new Set(TASKS.flatMap(t=>persons(t.r)))];
   document.getElementById('personList').innerHTML=ppl.map(p=>`<option value="${esc(p)}">`).join('');
@@ -2223,10 +2257,15 @@ function addRaciRowLocal(title, r, a, c){
 async function submitCreateTask(){
   const title=document.getElementById('nt-title').value.trim();
   if(!title){showToast('Vui lòng nhập nội dung công việc','warn');return;}
+  const parentValue = document.getElementById('nt-parent').value;
+  if (!canCreateParentTask() && !parentValue) {
+    showToast('Thành viên cần chọn công việc cha để tạo công việc con', 'warn', 5000);
+    return;
+  }
   const fields={
     id:document.getElementById('nt-id').value.trim(),
     title,
-    parent:document.getElementById('nt-parent').value,
+    parent:parentValue,
     r:document.getElementById('nt-r').value.trim(),
     a:document.getElementById('nt-a').value.trim(),
     c:document.getElementById('nt-c').value.trim(),
